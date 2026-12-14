@@ -501,7 +501,7 @@ class GameView(
             loadedSave.completedQuests.mapNotNull { it.toIntOrNull() }.forEach { completedSubQuests.add(it) }
             GearCatalog.allWeapons.firstOrNull { it.id == loadedSave.weaponId }?.let { equippedWeapon = it }
             GearCatalog.allArmors.firstOrNull { it.id == loadedSave.armorId }?.let { equippedArmor = it }
-            val savedZone = runCatching { WorldZoneId.valueOf(loadedSave.zoneIdName) }.getOrDefault(homeTown.zoneId)
+            val savedZone = runCatching { WorldZoneId.valueOf(loadedSave!!.zoneIdName) }.getOrDefault(homeTown.zoneId)
             val useCustomPos = savedZone != WorldZoneId.townForRace(profile.race) || (loadedSave.playerX > 0f && loadedSave.playerY > 0f)
             enterZone(savedZone, showLoading = false, customSpawnX = if (useCustomPos && !savedZone.isInterior) loadedSave.playerX else null, customSpawnY = if (useCustomPos && !savedZone.isInterior) loadedSave.playerY else null)
             playerHp = loadedSave.hp.coerceIn(1, effectiveMaxHp())
