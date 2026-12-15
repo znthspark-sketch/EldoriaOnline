@@ -1139,12 +1139,47 @@ class GameView(
         return WorldGenerator.isSolidTile(t)
     }
 
+    private fun canEntityMoveTo(wx: Float, wy: Float, padX: Float = 15f, padY: Float = 11f): Boolean {
+        if (isBlocked(wx - padX, wy - padY) ||
+            isBlocked(wx + padX, wy - padY) ||
+            isBlocked(wx - padX, wy + padY) ||
+            isBlocked(wx + padX, wy + padY)
+        ) return false
+
+        for (b in zoneBuildings) {
+            val doorCx = b.doorTx * tileSize + tileSize * 0.5f
+            val doorCy = b.doorTy * tileSize + tileSize * 0.35f
+            if (hypot(wx - doorCx, wy - doorCy) < 44f) continue
+            val bLeft = b.tileX * tileSize - (b.widthTiles * 0.44f) * tileSize
+            val bRight = b.tileX * tileSize + (b.widthTiles * 0.44f) * tileSize
+            val bTop = (b.tileY - b.heightTiles + 0.5f) * tileSize
+            val bBottom = b.tileY * tileSize + 6f
+            if (wx + padX > bLeft && wx - padX < bRight && wy + padY > bTop && wy - padY < bBottom) {
+                return false
+            }
+        }
+
+        for (st in stations) {
+            val solidR = when (st.kind) {
+                "DECOR_WORLD_TREE", "PRISON" -> 30f
+                "DECOR_STATUE", "DECOR_BRAZIER", "DECOR_RUNESTONE", "DECOR_TAVERN_PATIO", "DECOR_RAIL", "SHIPPING_BIN" -> 22f
+                else -> 0f
+            }
+            if (solidR > 0f) {
+                val sx = st.tx * tileSize
+                val sy = st.ty * tileSize
+                if (hypot(wx - sx, wy - sy) < solidR + padX * 0.45f) return false
+            }
+        }
+        return true
+    }
+
     private fun canPlayerMoveTo(wx: Float, wy: Float): Boolean {
-        val pad = 13f
-        return !isBlocked(wx - pad, wy - 8f) &&
-            !isBlocked(wx + pad, wy - 8f) &&
-            !isBlocked(wx - pad, wy + 10f) &&
-            !isBlocked(wx + pad, wy + 10f)
+        return canEntityMoveTo(wx, wy, 13f, 10f)
+    }
+
+    private fun canNpcMoveTo(wx: Float, wy: Float): Boolean {
+        return canEntityMoveTo(wx, wy, 18f, 14f)
     }
 
     private fun handlePlayerDeath(cause: String) {
@@ -1641,11 +1676,17 @@ class GameView(
         val canControl = sleepOverlayTimer <= 0f && faintTimer <= 0f && activeOverlay == 0
         val targetVx = if (moving && canControl) joyDx * speed else 0f
         val targetVy = if (moving && canControl) joyDy * speed else 0f
-        val accelRate = if (moving) 28f else 34f
-        moveVelX += (targetVx - moveVelX) * (accelRate * dt).coerceIn(0f, 1f)
-        moveVelY += (targetVy - moveVelY) * (accelRate * dt).coerceIn(0f, 1f)
+        val reversingX = moving && (moveVelX * targetVx < -100f)
+        val reversingY = moving && (moveVelY * targetVy < -100f)
+        val accelX = if (!moving) 16f else if (reversingX) 32f else 19f
+        val accelY = if (!moving) 16f else if (reversingY) 32f else 19f
+        moveVelX += (targetVx - moveVelX) * (accelX * dt).coerceIn(0f, 1f)
+        moveVelY += (targetVy - moveVelY) * (accelY * dt).coerceIn(0f, 1f)
+        if (!moving && abs(moveVelX) < 6f) moveVelX = 0f
+        if (!moving && abs(moveVelY) < 6f) moveVelY = 0f
 
-        if ((abs(moveVelX) > 4f || abs(moveVelY) > 4f) && canControl) {
+        val actualSpd = hypot(moveVelX, moveVelY)
+        if (actualSpd > 8f && canControl) {
             val nx = playerX + moveVelX * dt
             val ny = playerY + moveVelY * dt
             if (jailTimerSec > 0f) {
@@ -1667,8 +1708,9 @@ class GameView(
                 }
             }
 
-            if (abs(joyDx) > 0.12f) facingX = if (joyDx >= 0f) 1f else -1f
-            walkPhase += dt * (if (wantSprint) 14.5f else 11f)
+            if (abs(moveVelX) > 14f) facingX = if (moveVelX >= 0f) 1f else -1f
+            val speedRatio = (actualSpd / 260f).coerceIn(0.25f, 1.65f)
+            walkPhase += dt * (4.2f + speedRatio * 9.8f)
             if (moving) {
                 playerDir = if (abs(joyDx) > abs(joyDy)) {
                     if (joyDx < 0) 2 else 3
@@ -1760,24 +1802,49 @@ class GameView(
                 npc.chatTimer = 3.4f
             }
 
-            if (dPlayer < 115f) {
+            // Ensure NPC never stays stuck inside a building or wall
+            if (!canNpcMoveTo(npc.x, npc.y)) {
+                val tx = (npc.homeX / tileSize).toInt().coerceIn(2, mapCols - 3)
+                val ty = (npc.homeY / tileSize).toInt().coerceIn(2, mapRows - 3)
+                for (rad in 1..4) {
+                    var fixed = false
+                    for (oy in -rad..rad) {
+                        for (ox in -rad..rad) {
+                            val cx = (tx + ox) * tileSize
+                            val cy = (ty + oy) * tileSize
+                            if (canNpcMoveTo(cx, cy)) {
+                                npc.x = cx; npc.y = cy; fixed = true; break
+                            }
+                        }
+                        if (fixed) break
+                    }
+                    if (fixed) break
+                }
+            }
+            val isGuard = npc.role.contains("Guard") || npc.role.contains("Captain") || npc.role.contains("Sentry")
+            val maxWander = when {
+                isMaster -> 95f
+                soundEngine.isNight && !isGuard -> 220f
+                isGuard -> 540f
+                else -> 660f
+            }
+            if (dPlayer < 105f) {
                 // Pause & face the player respectfully when nearby
                 npc.vx = 0f; npc.vy = 0f
                 if (abs(playerX - npc.x) > 4f) npc.facingX = if (playerX >= npc.x) 1f else -1f
             } else {
                 npc.moveTimer -= dt
                 if (npc.moveTimer <= 0f) {
-                    npc.moveTimer = if (isMaster) 3.0f else (1.5f + Random.nextFloat() * 2.5f)
-                    val moveChance = if (isMaster) 20 else if (soundEngine.isNight) 30 else 65
+                    npc.moveTimer = if (isMaster) 2.8f else (2.2f + Random.nextFloat() * 3.4f)
+                    val moveChance = if (isMaster) 28 else if (soundEngine.isNight && !isGuard) 42 else 82
                     if (Random.nextInt(100) < moveChance) {
-                        val maxWander = if (isMaster) 45f else if (soundEngine.isNight) 85f else 185f
                         val distHome = hypot(npc.x - npc.homeX, npc.y - npc.homeY)
                         val ang = if (distHome > maxWander) {
-                            kotlin.math.atan2(npc.homeY - npc.y, npc.homeX - npc.x)
+                            kotlin.math.atan2(npc.homeY - npc.y, npc.homeX - npc.x) + (Random.nextFloat() - 0.5f) * 0.6f
                         } else {
                             Random.nextFloat() * 6.283f
                         }
-                        val spd = if (npc.role.contains("Guard")) 54f else 38f
+                        val spd = if (isGuard) 62f else 46f
                         npc.vx = kotlin.math.cos(ang) * spd
                         npc.vy = kotlin.math.sin(ang) * spd
                         if (abs(npc.vx) > 4f) npc.facingX = if (npc.vx >= 0f) 1f else -1f
@@ -1789,11 +1856,22 @@ class GameView(
             if (npc.vx != 0f || npc.vy != 0f) {
                 val nx = npc.x + npc.vx * dt
                 val ny = npc.y + npc.vy * dt
-                if (hypot(nx - npc.homeX, ny - npc.homeY) < 260f && !isBlocked(nx, ny)) {
-                    npc.x = nx; npc.y = ny
-                    npc.walkPhase += dt * 7f
+                var moved = false
+                if (hypot(nx - npc.homeX, npc.y - npc.homeY) <= maxWander + 80f && canNpcMoveTo(nx, npc.y)) {
+                    npc.x = nx; moved = true
                 } else {
-                    npc.vx = -npc.vx; npc.vy = -npc.vy
+                    npc.vx = 0f
+                }
+                if (hypot(npc.x - npc.homeX, ny - npc.homeY) <= maxWander + 80f && canNpcMoveTo(npc.x, ny)) {
+                    npc.y = ny; moved = true
+                } else {
+                    npc.vy = 0f
+                }
+                if (moved) {
+                    npc.walkPhase += dt * (if (isGuard) 8.5f else 7.2f)
+                } else {
+                    // Pick a fresh clear direction immediately instead of bouncing into walls
+                    npc.moveTimer = 0.05f
                 }
             }
         }
@@ -4226,12 +4304,7 @@ class GameView(
                 if (hypot(bx - playerX, by - playerY) > viewRadiusPx + 220f) continue
                 val bw = (b.widthTiles + 0.4f) * tileSize
                 val bh = (b.heightTiles + 1.1f) * tileSize
-                val dCell = when (b.interiorZone) {
-                    WorldZoneId.INTERIOR_TAVERN -> 0
-                    WorldZoneId.INTERIOR_BLACKSMITH -> 2
-                    WorldZoneId.INTERIOR_GUILD -> 3
-                    else -> 1
-                }
+                val dCell = b.spriteIndex.coerceIn(0, 3)
                 val bCol = dCell % 2
                 val bRow = dCell / 2
                 srcRect.set(bCol * 512, bRow * 512, (bCol + 1) * 512, (bRow + 1) * 512)
@@ -4251,22 +4324,21 @@ class GameView(
                 canvas.drawText(bLabel, bx, by - bh + 8f, textPaint)
             }
 
-            // Living Town & Interior NPCs using Dark Kanto character sheet with walking animation
+            // Living Town & Interior NPCs with articulated leg-stride walking animation
             for (npc in livingNpcs) {
                 if (hypot(npc.x - playerX, npc.y - playerY) > viewRadiusPx) continue
-                val nBob = if (npc.vx != 0f || npc.vy != 0f) kotlin.math.sin(npc.walkPhase) * 4.5f else 0f
+                val npcMoving = (npc.vx != 0f || npc.vy != 0f)
                 val isMaster = npc.spriteType >= 100
                 val cellIdx = (if (isMaster) (npc.spriteType - 100) else npc.spriteType).mod(16)
                 val nc = cellIdx % 4
                 val nr = cellIdx / 4
-                srcRect.set(nc * 256, nr * 256, (nc + 1) * 256, (nr + 1) * 256)
-                canvas.save()
-                canvas.translate(npc.x, npc.y + nBob)
-                if (npc.facingX < 0f) canvas.scale(-1f, 1f)
+                val nSheet = if (isMaster) classMastersSheet else darkNpcsVarietySheet
                 val nHalf = if (isMaster) 54f else 46f
-                dstRect.set(-nHalf, -nHalf, nHalf, nHalf)
-                canvas.drawBitmap(if (isMaster) classMastersSheet else darkNpcsVarietySheet, srcRect, dstRect, pixelPaint)
-                canvas.restore()
+                drawArticulatedSprite(
+                    canvas, nSheet, nc * 256, nr * 256,
+                    npc.x, npc.y, nHalf,
+                    npc.facingX, npc.walkPhase, if (npcMoving) 0.72f else 0f, 0f, 1f
+                )
 
                 textPaint.textAlign = Paint.Align.CENTER
                 textPaint.textSize = 13f
@@ -4507,34 +4579,32 @@ class GameView(
             }
 
             if (isSitting) drawTavernIcon(canvas, 3, 3, playerX, playerY + 8f, 52f)
-            val isMovingNow = (abs(joyDx) > 0.05f || abs(joyDy) > 0.05f)
-            val bobY = if (isSitting) 3f else if (isMovingNow) -abs(kotlin.math.sin(walkPhase)) * 6.5f else kotlin.math.sin(worldAnimTime * 3.5f) * 1.4f
-            val walkTilt = if (isMovingNow) kotlin.math.sin(walkPhase) * 5.2f else 0f
+            val heroVelSpd = hypot(moveVelX, moveVelY)
+            val isMovingNow = heroVelSpd > 14f
+            val strideIntensity = if (isSitting) 0f else if (isMovingNow) (heroVelSpd / 260f).coerceIn(0.3f, 1.2f) else 0f
             val lungeX = if (attackAnimLunge > 0f) facingX * attackAnimLunge * 12f else 0f
-            val pSquashY = if (attackAnimLunge > 0f) 1.08f else 1.0f + kotlin.math.sin(worldAnimTime * 3.5f) * 0.025f
-            val pSquashX = 1.0f / pSquashY
+            val leanDeg = if (isMovingNow) (moveVelX / 360f).coerceIn(-1f, 1f) * 3.8f * facingX else 0f
+            val pSquashY = if (attackAnimLunge > 0f) 1.06f else if (isMovingNow) 1.0f else 1.0f + kotlin.math.sin(worldAnimTime * 2.8f) * 0.018f
+            val shScale = 1f - kotlin.math.abs(kotlin.math.sin(walkPhase)) * 0.12f * strideIntensity
             paint.color = Color.argb(95, 0, 0, 0)
-            canvas.drawOval(playerX - 24f, playerY + 26f, playerX + 24f, playerY + 42f, paint)
+            canvas.drawOval(playerX - 24f * shScale, playerY + 28f, playerX + 24f * shScale, playerY + 42f, paint)
             if (dodgeIframesTimer > 0f && !lowSpecMode) {
                 paint.color = Color.argb(95, 95, 235, 255)
                 canvas.drawCircle(playerX - facingX * 16f, playerY, 32f, paint)
             }
-            if (isMovingNow && !lowSpecMode) {
-                paint.color = Color.argb(65, 220, 210, 185)
-                canvas.drawCircle(playerX - facingX * 14f, playerY + 34f, 6f + kotlin.math.sin(walkPhase) * 2f, paint)
+            if (isMovingNow && !lowSpecMode && kotlin.math.abs(kotlin.math.sin(walkPhase)) < 0.28f) {
+                paint.color = Color.argb(72, 215, 205, 180)
+                canvas.drawCircle(playerX - facingX * 12f, playerY + 35f, 4.5f, paint)
             }
-            canvas.save()
-            canvas.translate(playerX + lungeX, playerY + bobY)
-            canvas.rotate(walkTilt)
-            canvas.scale(pSquashX * (if (facingX < 0f) -1f else 1f), pSquashY)
             val heroSheetGender = if (profile.gender == Gender.FEMALE) heroesFemaleSheet else heroesMaleSheet
             val pCell = ClassCatalog.heroSpriteCell(profile.race, profile.classPath)
             val pc = pCell % 4
             val pr = pCell / 4
-            srcRect.set(pc * 256, pr * 256, (pc + 1) * 256, (pr + 1) * 256)
-            dstRect.set(-56f, -56f, 56f, 56f)
-            canvas.drawBitmap(heroSheetGender, srcRect, dstRect, pixelPaint)
-            canvas.restore()
+            drawArticulatedSprite(
+                canvas, heroSheetGender, pc * 256, pr * 256,
+                playerX + lungeX, playerY + (if (isSitting) 6f else 0f), 56f,
+                facingX, walkPhase, strideIntensity, leanDeg, pSquashY
+            )
 
             if (attackTimer > 0f && equippedWeapon.category == WeaponCategory.CLOSE) {
                 paint.color = Color.argb(215, 255, 245, 140)
@@ -7056,6 +7126,68 @@ class GameView(
             }
         }
         return true
+    }
+
+    private fun drawArticulatedSprite(
+        canvas: Canvas,
+        sheet: Bitmap,
+        cellX: Int,
+        cellY: Int,
+        cx: Float,
+        cy: Float,
+        half: Float,
+        facingX: Float,
+        walkPhase: Float,
+        strideIntensity: Float,
+        leanDeg: Float,
+        squashY: Float
+    ) {
+        val sinW = kotlin.math.sin(walkPhase)
+        val cosW = kotlin.math.cos(walkPhase)
+        val splitSrcY = 174
+        val splitFrac = splitSrcY / 256f
+        val splitLocalY = -half + (half * 2f) * splitFrac
+        val torsoBob = if (strideIntensity > 0f) -kotlin.math.abs(sinW) * 3.4f * strideIntensity else 0f
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        if (facingX < 0f) canvas.scale(-1f, 1f)
+
+        // Left Leg (back/left half of lower body)
+        val liftL = maxOf(0f, sinW) * 7.2f * strideIntensity
+        val swingL = cosW * 5.2f * strideIntensity
+        val angL = sinW * 11f * strideIntensity
+        canvas.save()
+        canvas.translate(swingL, -liftL)
+        canvas.rotate(angL, -half * 0.28f, splitLocalY)
+        val srcLegL = Rect(cellX, cellY + splitSrcY, cellX + 128, cellY + 256)
+        val dstLegL = RectF(-half, splitLocalY - 1.5f, 0f, half)
+        canvas.drawBitmap(sheet, srcLegL, dstLegL, pixelPaint)
+        canvas.restore()
+
+        // Right Leg (front/right half of lower body)
+        val liftR = maxOf(0f, -sinW) * 7.2f * strideIntensity
+        val swingR = -cosW * 5.2f * strideIntensity
+        val angR = -sinW * 11f * strideIntensity
+        canvas.save()
+        canvas.translate(swingR, -liftR)
+        canvas.rotate(angR, half * 0.28f, splitLocalY)
+        val srcLegR = Rect(cellX + 128, cellY + splitSrcY, cellX + 256, cellY + 256)
+        val dstLegR = RectF(0f, splitLocalY - 1.5f, half, half)
+        canvas.drawBitmap(sheet, srcLegR, dstLegR, pixelPaint)
+        canvas.restore()
+
+        // Upper Body (upright, natural stride bob & subtle velocity lean — never wobbles like a flat cutout)
+        canvas.save()
+        canvas.translate(0f, torsoBob)
+        canvas.rotate(leanDeg, 0f, splitLocalY)
+        canvas.scale(1f / squashY, squashY)
+        val srcUpper = Rect(cellX, cellY, cellX + 256, cellY + splitSrcY + 4)
+        val dstUpper = RectF(-half, -half, half, splitLocalY + 2f)
+        canvas.drawBitmap(sheet, srcUpper, dstUpper, pixelPaint)
+        canvas.restore()
+
+        canvas.restore()
     }
 
     private fun updateJoystick(tx: Float, ty: Float) {
