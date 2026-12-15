@@ -255,39 +255,52 @@ object WorldGenerator {
                 val isCornerTower = (dr in (TOWN_HALF_H - 1)..TOWN_HALF_H && dc in (TOWN_HALF_W - 1)..TOWN_HALF_W)
                 val isGate = (r in (cy - 1)..(cy + 1) || c in (cx - 1)..(cx + 1))
                 val isAvenue = (dr <= TOWN_HALF_H && dc <= TOWN_HALF_W) && (r in (cy - 1)..(cy + 1) || c in (cx - 1)..(cx + 1))
-                val isPlaza = (dr <= 4 && dc <= 5)
-                val isRingRoad = (dr == 8 && dc <= 13) || (dc == 12 && dr <= 8)
+                val isInnerPlaza = (dr <= 2 && dc <= 3)
+                val isPlaza = (dr <= 4 && dc <= 6)
+                val isRingRoad = (dr in 8..9 && dc <= 15) || (dc in 13..14 && dr <= 9)
                 when {
                     r <= 1 || r >= rows - 2 || c <= 1 || c >= cols - 2 -> 10
                     isCornerTower -> 17
                     isOuterWall && !isGate -> 7
+                    isInnerPlaza -> 9
                     isPlaza || isAvenue || isRingRoad -> 3
-                    dr <= TOWN_HALF_H && dc <= TOWN_HALF_W -> if ((dr + dc) % 6 == 0) 1 else 0
+                    dr <= TOWN_HALF_H && dc <= TOWN_HALF_W -> outerGrass
                     else -> outerGrass
                 }
             }
         }
 
-        // Cobblestone district pads & cozy decorative cottages
+        // Cobblestone district courtyards around major stations & shops
         val districts = listOf(
-            cx - 12 to cy - 6, cx - 12 to cy + 6,
-            cx + 12 to cy - 6, cx + 12 to cy + 6,
-            cx to cy + 8, cx - 6 to cy - 8, cx + 6 to cy - 8
+            cx - 14 to cy - 6, cx - 10 to cy - 4, cx - 20 to cy - 3,
+            cx + 14 to cy - 6,
+            cx - 14 to cy + 6, cx - 10 to cy + 4,
+            cx + 14 to cy + 6, cx + 10 to cy + 4, cx + 20 to cy + 7, cx + 20 to cy - 3,
+            cx to cy - 11
         )
         for ((dx, dy) in districts) {
-            for (pr in (dy - 1)..(dy + 1)) {
-                for (pc in (dx - 1)..(dx + 1)) {
-                    if (pr in 2 until rows - 2 && pc in 2 until cols - 2) map[pr][pc] = 3
+            for (pr in (dy - 2)..(dy + 2)) {
+                for (pc in (dx - 2)..(dx + 2)) {
+                    if (pr in 3 until rows - 3 && pc in 3 until cols - 3 && !isSolidTile(map[pr][pc])) {
+                        map[pr][pc] = 3
+                    }
                 }
             }
         }
-        val roofSpots = listOf(
-            cx - 14 to cy - 8, cx - 10 to cy - 8,
-            cx - 14 to cy + 8, cx - 10 to cy + 8,
-            cx + 10 to cy - 8, cx + 14 to cy - 8,
-            cx + 10 to cy + 8, cx + 14 to cy + 8
+
+        // Lush park tree clusters & Timber Grove trees inside safe corners
+        val treeSpots = listOf(
+            cx - 22 to cy - 15, cx - 20 to cy - 16, cx - 23 to cy - 13,
+            cx + 22 to cy - 15, cx + 20 to cy - 16, cx + 23 to cy - 13,
+            cx - 22 to cy + 16, cx - 24 to cy + 14,
+            cx + 5 to cy + 14, cx + 10 to cy + 15, cx + 12 to cy + 13, cx + 7 to cy + 16,
+            cx + 22 to cy + 15, cx + 20 to cy + 16, cx + 23 to cy + 13
         )
-        for ((rx, ry) in roofSpots) map[ry][rx] = 16
+        for ((tx, ty) in treeSpots) {
+            if (tx in 3 until cols - 3 && ty in 3 until rows - 3 && map[ty][tx] == outerGrass) {
+                map[ty][tx] = 6
+            }
+        }
 
         // Wheat fields outside South Gate
         for (fr in (cy + TOWN_HALF_H + 1)..(cy + TOWN_HALF_H + 2).coerceAtMost(rows - 3)) {
@@ -299,24 +312,24 @@ object WorldGenerator {
         val stations = mutableListOf<WorldStation>()
         val idx = towns.indexOf(town)
         stations.add(WorldStation("t${idx}_mkt", "Adventurer's Market", cx, cy, "MARKET", tName))
-        stations.add(WorldStation("t${idx}_spirit", "Grand Shrine", cx, cy - 4, "SPIRIT", tName))
+        stations.add(WorldStation("t${idx}_spirit", "Grand Shrine", cx, cy - 3, "SPIRIT", tName))
         stations.add(WorldStation("t${idx}_elder", "Town Elder", cx - 4, cy, "NPC_ELDER", tName))
         stations.add(WorldStation("t${idx}_npc", "Town Herald", cx + 4, cy, "NPC_TOWN", tName))
+        stations.add(WorldStation("t${idx}_cook", "Plaza Campfire", cx, cy + 3, "COOK", tName))
 
-        stations.add(WorldStation("t${idx}_wpn", "Weapon Shop", cx - 12, cy - 6, "WEAPON_SHOP", tName))
-        stations.add(WorldStation("t${idx}_arm", "Armor Shop", cx - 12, cy + 6, "ARMOR_SHOP", tName))
-        stations.add(WorldStation("t${idx}_mine", "Quarry Mine", cx - 15, cy, "MINE", tName))
+        stations.add(WorldStation("t${idx}_wpn", "Weapon Shop", cx - 10, cy - 4, "WEAPON_SHOP", tName))
+        stations.add(WorldStation("t${idx}_arm", "Armor Shop", cx - 10, cy + 4, "ARMOR_SHOP", tName))
+        stations.add(WorldStation("t${idx}_mine", "Quarry Mine", cx - 20, cy - 3, "MINE", tName))
 
-        stations.add(WorldStation("t${idx}_tavern", "Tavern & Shops", cx + 12, cy + 6, "PROFESSION_HUB", tName))
-        stations.add(WorldStation("t${idx}_sleep", "Inn Bed", cx + 15, cy + 2, "SLEEP", tName))
-        stations.add(WorldStation("t${idx}_prison", "Town Prison", cx + 15, cy - 2, "PRISON", tName))
+        stations.add(WorldStation("t${idx}_tavern", "Tavern & Shops", cx + 10, cy + 4, "PROFESSION_HUB", tName))
+        stations.add(WorldStation("t${idx}_sleep", "Inn Bed", cx + 20, cy + 7, "SLEEP", tName))
+        stations.add(WorldStation("t${idx}_prison", "Town Prison", cx + 20, cy - 3, "PRISON", tName))
 
-        stations.add(WorldStation("t${idx}_farm", "Farm & Loom", cx - 5, cy + 8, "FARM", tName))
-        stations.add(WorldStation("t${idx}_cook", "Plaza Campfire", cx, cy + 8, "COOK", tName))
-        stations.add(WorldStation("t${idx}_wood", "Timber Grove", cx + 5, cy + 8, "WOOD", tName))
+        stations.add(WorldStation("t${idx}_farm", "Farm & Loom", cx - 16, cy + 12, "FARM", tName))
+        stations.add(WorldStation("t${idx}_wood", "Timber Grove", cx + 8, cy + 13, "WOOD", tName))
 
-        // 3 Residential House Plots inside the big town courtyard
-        val plotOffsets = listOf(Triple(-6, -8, 120), Triple(6, -8, 150), Triple(-12, 10, 180))
+        // 3 Residential House Plots in dedicated residential lots
+        val plotOffsets = listOf(Triple(8, -13, 120), Triple(18, -13, 150), Triple(-8, 13, 180))
         plotOffsets.forEachIndexed { pIdx, (ox, oy, price) ->
             val ptx = cx + ox
             val pty = cy + oy
@@ -340,25 +353,25 @@ object WorldGenerator {
         stations.add(WorldStation("gate_w", "Gate -> ${westDest.title} (${westDest.levelRange})", cx - TOWN_HALF_W, cy, "ZONE_GATE", targetZone = westDest))
         stations.add(WorldStation("gate_n", "Gate -> ${northDest.title} (${northDest.levelRange})", cx, cy - TOWN_HALF_H, "ZONE_GATE", targetZone = northDest))
 
-        // Living Town NPCs (Guards, Villagers, Market Customers, Artisans)
+        // Living Town NPCs distributed naturally across districts & gates
         val npcs = mutableListOf<LivingNpc>()
         val guardQuotes = listOf("All clear at the gates!", "Monsters stay outside our walls.", "Stay sharp out in the wilds!")
         val villagerQuotes = listOf("Fresh bread at the Tavern!", "Lovely day in $tName.", "Heard the Adventurer's Market is booming!", "Have you seen the new plots?")
         val customerQuotes = listOf("Looking for fine ore gear!", "Any potions for sale today?", "Good prices at the Market!")
 
         val npcSeeds = listOf(
-            Triple("Guard Aldric", "City Guard", 0) to (cx - 10 to cy - 2),
-            Triple("Captain Rowan", "Gate Captain", 1) to (cx + 14 to cy),
-            Triple("Sentry Brynn", "Crossbow Sentry", 2) to (cx to cy - 11),
-            Triple("Baker Bram", "Town Baker", 3) to (cx + 7 to cy + 5),
-            Triple("Artisan Faye", "Master Weaver", 4) to (cx - 6 to cy + 7),
-            Triple("Scholar Mira", "Lorekeeper", 5) to (cx + 3 to cy - 4),
-            Triple("Merchant Galen", "Spice Trader", 6) to (cx - 2 to cy - 2),
-            Triple("Customer Lyra", "Town Shopper", 7) to (cx + 2 to cy + 1),
-            Triple("Barmaid Clara", "Tavern Server", 8) to (cx + 9 to cy + 6),
-            Triple("Bard Cedric", "Wandering Bard", 10) to (cx - 5 to cy + 2),
-            Triple("Apprentice Leo", "Forge Helper", 14) to (cx - 10 to cy - 5),
-            Triple("Lady Evelyn", "Town Noble", 15) to (cx - 3 to cy + 3)
+            Triple("Guard Aldric", "City Guard", 0) to (cx - 22 to cy - 1),
+            Triple("Captain Rowan", "Gate Captain", 1) to (cx + 22 to cy + 1),
+            Triple("Sentry Brynn", "Crossbow Sentry", 2) to (cx - 2 to cy - 17),
+            Triple("Baker Bram", "Town Baker", 3) to (cx + 12 to cy + 9),
+            Triple("Artisan Faye", "Master Weaver", 4) to (cx - 15 to cy + 10),
+            Triple("Scholar Mira", "Lorekeeper", 5) to (cx + 3 to cy - 9),
+            Triple("Merchant Galen", "Spice Trader", 6) to (cx - 3 to cy - 2),
+            Triple("Customer Lyra", "Town Shopper", 7) to (cx + 3 to cy + 2),
+            Triple("Barmaid Clara", "Tavern Server", 8) to (cx + 15 to cy + 9),
+            Triple("Bard Cedric", "Wandering Bard", 10) to (cx - 4 to cy + 3),
+            Triple("Apprentice Leo", "Forge Helper", 14) to (cx - 12 to cy - 4),
+            Triple("Lady Evelyn", "Town Noble", 15) to (cx + 12 to cy - 4)
         )
         npcSeeds.forEachIndexed { nIdx, (meta, pos) ->
             val quote = when (meta.third) {
@@ -383,11 +396,11 @@ object WorldGenerator {
         }
 
         val buildings = listOf(
-            BuildingStructure("b_${idx}_forge", "Blacksmith Forge", 1, cx - 12, cy - 5, 5, 4, cx - 12, cy - 4, WorldZoneId.INTERIOR_BLACKSMITH),
-            BuildingStructure("b_${idx}_tavern", "Grand Tavern & Inn", 2, cx + 12, cy + 6, 5, 4, cx + 12, cy + 7, WorldZoneId.INTERIOR_TAVERN),
-            BuildingStructure("b_${idx}_guild", "Arcane Guild Hall", 3, cx, cy - 8, 5, 4, cx, cy - 7, WorldZoneId.INTERIOR_GUILD),
-            BuildingStructure("b_${idx}_manor", "Hero's Manor", 0, cx + 12, cy - 5, 4, 4, cx + 12, cy - 4, WorldZoneId.INTERIOR_MANOR),
-            BuildingStructure("b_${idx}_cottage", "Elder's Cottage", 0, cx - 12, cy + 6, 4, 4, cx - 12, cy + 7, WorldZoneId.INTERIOR_COTTAGE)
+            BuildingStructure("b_${idx}_forge", "Blacksmith Forge", 1, cx - 14, cy - 6, 5, 4, cx - 14, cy - 5, WorldZoneId.INTERIOR_BLACKSMITH),
+            BuildingStructure("b_${idx}_tavern", "Grand Tavern & Inn", 2, cx + 14, cy + 6, 5, 4, cx + 14, cy + 7, WorldZoneId.INTERIOR_TAVERN),
+            BuildingStructure("b_${idx}_guild", "Arcane Guild Hall", 3, cx, cy - 11, 5, 4, cx, cy - 10, WorldZoneId.INTERIOR_GUILD),
+            BuildingStructure("b_${idx}_manor", "Hero's Manor", 0, cx + 14, cy - 6, 4, 4, cx + 14, cy - 5, WorldZoneId.INTERIOR_MANOR),
+            BuildingStructure("b_${idx}_cottage", "Elder's Cottage", 0, cx - 14, cy + 6, 4, 4, cx - 14, cy + 7, WorldZoneId.INTERIOR_COTTAGE)
         )
         for (b in buildings) {
             val left = (b.tileX - b.widthTiles / 2).coerceIn(2, cols - 3)
@@ -405,22 +418,28 @@ object WorldGenerator {
             stations.add(WorldStation("door_${b.id}", "Enter ${b.name}", b.doorTx, b.doorTy, "BUILDING_DOOR", tName, targetZone = b.interiorZone))
         }
 
-        // Drakantos-style Medieval Courtyard Props (Lanterns, Patio Tables, Statues, Flowerboxes, Braziers)
+        // Medieval Town Props (Lanterns along roads, Tavern Patio, Statues, Flowerbeds, Railings)
         val decorList = listOf(
-            Triple(cx - 4, cy - 3, "DECOR_LANTERN"),
-            Triple(cx + 4, cy - 3, "DECOR_LANTERN"),
-            Triple(cx - 4, cy + 3, "DECOR_LANTERN"),
-            Triple(cx + 4, cy + 3, "DECOR_LANTERN"),
-            Triple(cx + 9, cy + 7, "DECOR_TAVERN_PATIO"),
-            Triple(cx + 15, cy + 7, "DECOR_TAVERN_PATIO"),
-            Triple(cx - 2, cy - 6, "DECOR_BRAZIER"),
-            Triple(cx + 2, cy - 6, "DECOR_BRAZIER"),
-            Triple(cx - 7, cy - 2, "DECOR_STATUE"),
-            Triple(cx + 7, cy - 2, "DECOR_STATUE"),
-            Triple(cx - 10, cy + 2, "DECOR_FLOWERS"),
-            Triple(cx + 10, cy + 2, "DECOR_FLOWERS"),
-            Triple(cx - 2, cy + 4, "DECOR_RAIL"),
-            Triple(cx + 2, cy + 4, "DECOR_RAIL")
+            Triple(cx - 6, cy - 4, "DECOR_LANTERN"),
+            Triple(cx + 6, cy - 4, "DECOR_LANTERN"),
+            Triple(cx - 6, cy + 4, "DECOR_LANTERN"),
+            Triple(cx + 6, cy + 4, "DECOR_LANTERN"),
+            Triple(cx - 2, cy - 15, "DECOR_LANTERN"),
+            Triple(cx + 2, cy - 15, "DECOR_LANTERN"),
+            Triple(cx - 18, cy - 2, "DECOR_LANTERN"),
+            Triple(cx + 18, cy - 2, "DECOR_LANTERN"),
+            Triple(cx + 11, cy + 8, "DECOR_TAVERN_PATIO"),
+            Triple(cx + 17, cy + 8, "DECOR_TAVERN_PATIO"),
+            Triple(cx - 3, cy - 9, "DECOR_BRAZIER"),
+            Triple(cx + 3, cy - 9, "DECOR_BRAZIER"),
+            Triple(cx - 5, cy - 2, "DECOR_STATUE"),
+            Triple(cx + 5, cy - 2, "DECOR_STATUE"),
+            Triple(cx - 8, cy + 2, "DECOR_FLOWERS"),
+            Triple(cx + 8, cy + 2, "DECOR_FLOWERS"),
+            Triple(cx - 8, cy - 2, "DECOR_FLOWERS"),
+            Triple(cx + 8, cy - 2, "DECOR_FLOWERS"),
+            Triple(cx - 3, cy + 5, "DECOR_RAIL"),
+            Triple(cx + 3, cy + 5, "DECOR_RAIL")
         )
         decorList.forEachIndexed { dIdx, (dx, dy, dKind) ->
             if (dx in 3 until cols - 3 && dy in 3 until rows - 3) {
@@ -428,11 +447,11 @@ object WorldGenerator {
             }
         }
 
-        // Spawn Village Class Masters (Swordsmanship, Archery, Arcane, Berserker, Feral, Runesmith)
+        // Spawn Village Class Masters neatly around the Grand Plaza
         val masters = ClassMasterCatalog.mastersForRace(town.dominantRace)
         masters.forEachIndexed { mIdx, m ->
-            val mx = (cx - 4 + mIdx * 4) * TILE_SIZE
-            val my = (cy + 5) * TILE_SIZE
+            val mx = (cx - 5 + mIdx * 5) * TILE_SIZE
+            val my = (cy + 6) * TILE_SIZE
             npcs.add(
                 LivingNpc(
                     id = m.id,
@@ -449,10 +468,10 @@ object WorldGenerator {
             )
         }
 
-        // Stardew-style 3x4 Interactive Farm Plots + Shipping Bin
+        // Stardew-style 3x4 Interactive Farm Plots + Shipping Bin in Southwest Homestead
         val farmPlots = mutableListOf<FarmPlot>()
-        val farmBaseTx = cx - 9
-        val farmBaseTy = cy + 6
+        val farmBaseTx = cx - 21
+        val farmBaseTy = cy + 9
         for (fr in 0..2) {
             for (fc in 0..3) {
                 val ftx = farmBaseTx + fc

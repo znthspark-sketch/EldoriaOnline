@@ -1026,7 +1026,7 @@ class GameView(
         val beastSpd = if (profile.race == Race.BEAST_HUMAN) 1.1f else 1.0f
         val hcSpd = 1f + (unlockedHiddenClass?.bonusSpeedPct ?: 0) / 100f
         val tSpd = unlockedTitle?.speedMult ?: 1.0f
-        return (profile.moveSpeed + agiPoints * 4f) * beastSpd * activeTownSpeedMult() * hcSpd * tSpd * (1f + clothesSpeedPct / 100f)
+        return (profile.moveSpeed + agiPoints * 4f) * 1.38f * beastSpd * activeTownSpeedMult() * hcSpd * tSpd * (1f + clothesSpeedPct / 100f)
     }
 
     private fun spawnWorldMonsters() {
@@ -1641,7 +1641,7 @@ class GameView(
         val canControl = sleepOverlayTimer <= 0f && faintTimer <= 0f && activeOverlay == 0
         val targetVx = if (moving && canControl) joyDx * speed else 0f
         val targetVy = if (moving && canControl) joyDy * speed else 0f
-        val accelRate = if (moving) 16f else 14f
+        val accelRate = if (moving) 28f else 34f
         moveVelX += (targetVx - moveVelX) * (accelRate * dt).coerceIn(0f, 1f)
         moveVelY += (targetVy - moveVelY) * (accelRate * dt).coerceIn(0f, 1f)
 
@@ -1654,16 +1654,16 @@ class GameView(
             } else {
                 if (canPlayerMoveTo(nx, playerY)) {
                     playerX = nx
-                } else if (abs(moveVelX) > 10f) {
+                } else if (abs(moveVelX) > 8f) {
                     // Smooth corner-sliding around walls, trees & doorways
-                    if (canPlayerMoveTo(nx, playerY - 8f)) playerY -= 90f * dt
-                    else if (canPlayerMoveTo(nx, playerY + 8f)) playerY += 90f * dt
+                    if (canPlayerMoveTo(nx, playerY - 14f)) playerY -= 150f * dt
+                    else if (canPlayerMoveTo(nx, playerY + 14f)) playerY += 150f * dt
                 }
                 if (canPlayerMoveTo(playerX, ny)) {
                     playerY = ny
-                } else if (abs(moveVelY) > 10f) {
-                    if (canPlayerMoveTo(playerX - 8f, ny)) playerX -= 90f * dt
-                    else if (canPlayerMoveTo(playerX + 8f, ny)) playerX += 90f * dt
+                } else if (abs(moveVelY) > 8f) {
+                    if (canPlayerMoveTo(playerX - 14f, ny)) playerX -= 150f * dt
+                    else if (canPlayerMoveTo(playerX + 14f, ny)) playerX += 150f * dt
                 }
             }
 
@@ -3929,15 +3929,17 @@ class GameView(
                 for (c in startC..endC) {
                     val wx = c * tileSize
                     val tid = worldMap[r][c]
-                    dstRect.set(wx, wy, wx + tileSize, wy + tileSize)
+                    dstRect.set(wx - 0.5f, wy - 0.5f, wx + tileSize + 0.5f, wy + tileSize + 0.5f)
                     if (tid == 18 || tid == 19 || (currentZoneId.isInterior && (tid == 10 || tid == 7))) {
+                        paint.color = Color.rgb(112, 76, 48)
+                        canvas.drawRect(dstRect, paint)
                         when {
                             tid == 18 -> {
-                                srcRect.set(768, 0, 1024, 256)
+                                srcRect.set(768 + 38, 46, 768 + 218, 222)
                                 canvas.drawBitmap(drakantosHdTilesSheet, srcRect, dstRect, pixelPaint)
                             }
                             tid == 19 -> {
-                                srcRect.set(768, 0, 1024, 256)
+                                srcRect.set(768 + 38, 46, 768 + 218, 222)
                                 canvas.drawBitmap(drakantosHdTilesSheet, srcRect, dstRect, pixelPaint)
                                 srcRect.set(0, 256, 256, 512)
                                 canvas.drawBitmap(darkInteriorSheet, srcRect, dstRect, pixelPaint)
@@ -3948,12 +3950,23 @@ class GameView(
                             }
                         }
                     } else if (tid == 3 || tid == 0 || tid == 9 || tid == 15) {
-                        val hdCell = when (tid) {
-                            3 -> 0 // Mossy Cobblestone Plaza
-                            0 -> 1 // Lush Wildflower Turf
-                            else -> 2 // Carved Ancient Temple Stone Pavers
+                        when (tid) {
+                            3 -> {
+                                paint.color = Color.rgb(108, 110, 94)
+                                canvas.drawRect(dstRect, paint)
+                                srcRect.set(38, 39, 220, 222) // Mossy Cobblestone Plaza
+                            }
+                            0 -> {
+                                paint.color = Color.rgb(94, 130, 56)
+                                canvas.drawRect(dstRect, paint)
+                                srcRect.set(256 + 32, 34, 256 + 224, 222) // Lush Wildflower Turf
+                            }
+                            else -> {
+                                paint.color = Color.rgb(106, 110, 94)
+                                canvas.drawRect(dstRect, paint)
+                                srcRect.set(512 + 38, 50, 512 + 220, 250) // Carved Temple Stone Pavers
+                            }
                         }
-                        srcRect.set(hdCell * 256, 0, (hdCell + 1) * 256, 256)
                         canvas.drawBitmap(drakantosHdTilesSheet, srcRect, dstRect, pixelPaint)
                     } else {
                         val sx = (tid % 8) * 32
@@ -4129,7 +4142,10 @@ class GameView(
                                 canvas.drawText("DRY READY!", sx + 54f, sy - 8f, textPaint)
                             }
                         } else {
-                            drawAtlasIcon(canvas, extraAtlas, 13, sx, sy, 46f)
+                            strokePaint.color = Color.argb(175, 165, 120, 70)
+                            strokePaint.strokeWidth = 3f
+                            canvas.drawRoundRect(sx - 56f, sy - 42f, sx + 56f, sy + 42f, 8f, 8f, strokePaint)
+                            drawAtlasIcon(canvas, extraAtlas, 13, sx, sy, 44f)
                         }
                     }
                     s.kind == "DECOR_RUNESTONE" -> drawAtlasIcon(canvas, drakantosHdTilesSheet, 4, sx, sy - 14f, 82f)
@@ -4192,13 +4208,15 @@ class GameView(
                     s.kind.startsWith("RELIC") -> drawAtlasIcon(canvas, extraAtlas, 15, sx, sy, 48f)
                     else -> drawAtlasIcon(canvas, envAnimSheet, 4 + ((worldAnimTime * 5f).toInt() % 4), sx, sy, 52f)
                 }
-                textPaint.textSize = 14f
-                textPaint.textAlign = Paint.Align.CENTER
-                val tw = textPaint.measureText(s.label)
-                paint.color = Color.argb(155, 14, 18, 26)
-                canvas.drawRoundRect(sx - tw / 2f - 8f, sy - 42f, sx + tw / 2f + 8f, sy - 20f, 6f, 6f, paint)
-                textPaint.color = Color.rgb(245, 240, 220)
-                canvas.drawText(s.label, sx, sy - 26f, textPaint)
+                if (!s.kind.startsWith("DECOR_")) {
+                    textPaint.textSize = 14f
+                    textPaint.textAlign = Paint.Align.CENTER
+                    val tw = textPaint.measureText(s.label)
+                    paint.color = Color.argb(165, 14, 18, 26)
+                    canvas.drawRoundRect(sx - tw / 2f - 8f, sy - 42f, sx + tw / 2f + 8f, sy - 20f, 6f, 6f, paint)
+                    textPaint.color = Color.rgb(245, 240, 220)
+                    canvas.drawText(s.label, sx, sy - 26f, textPaint)
+                }
             }
 
             // Big Dark-Kanto / Stardew-style multi-tile buildings
@@ -4490,8 +4508,8 @@ class GameView(
 
             if (isSitting) drawTavernIcon(canvas, 3, 3, playerX, playerY + 8f, 52f)
             val isMovingNow = (abs(joyDx) > 0.05f || abs(joyDy) > 0.05f)
-            val bobY = if (isSitting) 3f else if (isMovingNow) kotlin.math.sin(walkPhase) * 5.2f else kotlin.math.sin(worldAnimTime * 3.5f) * 1.4f
-            val walkTilt = if (isMovingNow) kotlin.math.sin(walkPhase) * 4.8f else 0f
+            val bobY = if (isSitting) 3f else if (isMovingNow) -abs(kotlin.math.sin(walkPhase)) * 6.5f else kotlin.math.sin(worldAnimTime * 3.5f) * 1.4f
+            val walkTilt = if (isMovingNow) kotlin.math.sin(walkPhase) * 5.2f else 0f
             val lungeX = if (attackAnimLunge > 0f) facingX * attackAnimLunge * 12f else 0f
             val pSquashY = if (attackAnimLunge > 0f) 1.08f else 1.0f + kotlin.math.sin(worldAnimTime * 3.5f) * 0.025f
             val pSquashX = 1.0f / pSquashY
@@ -5071,7 +5089,7 @@ class GameView(
             // Live Corner Minimap (Top-Right below Toolbar)
             val mmSize = 112f
             val mmL = width - mmSize - 18f
-            val mmT = 92f
+            val mmT = 128f
             paint.color = Color.argb(195, 14, 20, 30)
             canvas.drawRoundRect(mmL, mmT, mmL + mmSize, mmT + mmSize, 14f, 14f, paint)
             strokePaint.color = Color.argb(145, 215, 175, 85)
@@ -7041,8 +7059,8 @@ class GameView(
     }
 
     private fun updateJoystick(tx: Float, ty: Float) {
-        val maxDist = 82f
-        val deadZone = 6f
+        val maxDist = 62f
+        val deadZone = 4f
         val dx = tx - joyCenterX
         val dy = ty - joyCenterY
         val dist = hypot(dx, dy)
@@ -7057,7 +7075,8 @@ class GameView(
             val uy = dy / dist
             joyKnobX = joyCenterX + ux * clamped
             joyKnobY = joyCenterY + uy * clamped
-            val mag = ((clamped - deadZone) / (maxDist - deadZone)).coerceIn(0f, 1f)
+            val rawMag = ((clamped - deadZone) / (maxDist - deadZone)).coerceIn(0f, 1f)
+            val mag = kotlin.math.sqrt(rawMag) * 0.35f + rawMag * 0.65f
             joyDx = ux * mag
             joyDy = uy * mag
         }
